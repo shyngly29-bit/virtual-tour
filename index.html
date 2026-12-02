@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>360° Virtual Tour — Interactive Property Demo</title>
+<meta name="description" content="Interactive 360° virtual tour demo built with Three.js: room-to-room navigation, hotspots, floor plan, gyroscope on mobile.">
+<style>
+  :root{--bg:#0d0f12;--panel:rgba(16,18,22,.72);--line:rgba(255,255,255,.12);--txt:#f2f2f0;--mut:#a9adb3;--acc:#e8b35a}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--bg);color:var(--txt);font:14px/1.4 "Segoe UI",system-ui,-apple-system,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+  #view{position:fixed;inset:0;cursor:grab;touch-action:none}
+  #view.drag{cursor:grabbing}
+  #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .35s}
+  #fade.on{opacity:1}
+  .glass{background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px}
+  header{position:fixed;top:16px;left:16px;padding:12px 16px;max-width:calc(100% - 32px)}
+  header small{display:block;color:var(--acc);font-size:11px;letter-spacing:.14em;text-transform:uppercase}
+  header h1{font-size:18px;font-weight:600;margin-top:2px}
+  header p{color:var(--mut);font-size:12px;margin-top:2px}
+  #tools{position:fixed;top:16px;right:16px;display:flex;gap:6px;padding:6px}
+  #tools button{width:38px;height:38px;border:0;border-radius:10px;background:transparent;color:var(--txt);cursor:pointer;display:grid;place-items:center}
+  #tools button:hover,#tools button.on{background:rgba(255,255,255,.12)}
+  #tools button.on{color:var(--acc)}
+  #tools svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  #map{position:fixed;right:16px;bottom:118px;width:210px;padding:10px}
+  #map b{display:block;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin-bottom:6px;font-weight:600}
+  #map svg{width:100%;display:block}
+  #map .rm{fill:rgba(255,255,255,.06);stroke:rgba(255,255,255,.35);stroke-width:1;cursor:pointer;transition:fill .2s}
+  #map .rm:hover{fill:rgba(232,179,90,.18)}
+  #map .rm.cur{fill:rgba(232,179,90,.28);stroke:var(--acc)}
+  #map text{fill:var(--mut);font-size:8px;pointer-events:none;text-anchor:middle}
+  #map .cone{fill:rgba(232,179,90,.55);pointer-events:none}
+  #rooms{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:8px;padding:8px;max-width:calc(100% - 32px);overflow-x:auto;scrollbar-width:none}
+  #rooms::-webkit-scrollbar{display:none}
+  #rooms button{flex:0 0 auto;width:112px;border:2px solid transparent;border-radius:10px;overflow:hidden;background:#000;color:var(--txt);cursor:pointer;padding:0;text-align:left;position:relative}
+  #rooms button img{display:block;width:100%;height:58px;object-fit:cover;opacity:.75;transition:opacity .2s}
+  #rooms button span{position:absolute;left:6px;bottom:4px;font-size:11px;font-weight:600;text-shadow:0 1px 3px #000}
+  #rooms button:hover img,#rooms button.cur img{opacity:1}
+  #rooms button.cur{border-color:var(--acc)}
+  #hs{position:fixed;inset:0;pointer-events:none}
+  .hot{position:absolute;left:0;top:0;pointer-events:auto;cursor:pointer;transform:translate(-50%,-50%);will-change:transform}
+  .nav .ring{width:54px;height:54px;border-radius:50%;border:2px solid rgba(255,255,255,.9);background:rgba(0,0,0,.25);display:grid;place-items:center;box-shadow:0 0 0 0 rgba(232,179,90,.6);animation:pulse 2.2s infinite;transition:transform .2s,background .2s}
+  .nav .ring svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+  .nav:hover .ring{transform:scale(1.12);background:rgba(232,179,90,.55)}
+  .lbl{position:absolute;left:50%;top:62px;transform:translateX(-50%);white-space:nowrap;font-size:12px;font-weight:600;padding:4px 9px;border-radius:999px;background:rgba(0,0,0,.6)}
+  .info .dot{width:30px;height:30px;border-radius:50%;background:var(--acc);color:#1a1205;font:700 16px/30px Georgia,serif;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.4);transition:transform .2s}
+  .info:hover .dot{transform:scale(1.15)}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(232,179,90,.55)}70%{box-shadow:0 0 0 16px rgba(232,179,90,0)}100%{box-shadow:0 0 0 0 rgba(232,179,90,0)}}
+  #card{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.96);width:min(340px,calc(100% - 32px));padding:18px;opacity:0;pointer-events:none;transition:.25s}
+  #card.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+  #card h3{font-size:16px;margin-bottom:6px}
+  #card p{color:var(--mut)}
+  #card button{margin-top:12px;border:0;background:var(--acc);color:#1a1205;font-weight:600;padding:8px 14px;border-radius:8px;cursor:pointer}
+  #hint{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:12px 18px;pointer-events:none;transition:opacity .6s;text-align:center}
+  #hint.off{opacity:0}
+  #load{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);transition:opacity .5s;z-index:9}
+  #load.off{opacity:0;pointer-events:none}
+  #load div{width:160px;height:3px;background:rgba(255,255,255,.1);border-radius:3px;overflow:hidden}
+  #load i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+  footer{position:fixed;left:16px;bottom:16px;font-size:10px;color:rgba(255,255,255,.45)}
+  @media (max-width:700px){
+    header{top:10px;left:10px;padding:9px 12px} header h1{font-size:15px} header p{display:none}
+    #tools{top:auto;bottom:96px;right:10px;flex-direction:column}
+    #map{left:10px;right:auto;bottom:96px;width:150px}
+    #rooms{bottom:10px} #rooms button{width:92px} #rooms button img{height:48px}
+    footer{display:none}
+  }
+</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="view"></div>
+<div id="hs"></div>
+<div id="fade"></div>
+
+<header class="glass">
+  <small>360° Virtual Tour · Demo</small>
+  <h1 id="title">Riverside Residence</h1>
+  <p id="sub">Drag to look around · click arrows to move between rooms</p>
+</header>
+
+<div id="tools" class="glass">
+  <button id="bAuto" title="Auto-rotate"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
+  <button id="bGyro" title="Gyroscope (mobile)"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></button>
+  <button id="bIn" title="Zoom in"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v6M8 11h6"/></svg></button>
+  <button id="bOut" title="Zoom out"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6"/></svg></button>
+  <button id="bFull" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+
+<div id="map" class="glass"><b>Floor plan</b><svg id="plan" viewBox="0 0 200 130"></svg></div>
+<nav id="rooms" class="glass"></nav>
+
+<div id="card" class="glass"><h3></h3><p></p><button>Close</button></div>
+<div id="hint" class="glass">⟲ Drag to look around</div>
+<div id="load"><div><i></i></div></div>
+<footer>Panoramas: Poly Haven (CC0) · Built with Three.js</footer>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ---------- Tour data: hotspots use panorama coords (u: 0..1 across, v: 0..1 down) ----------
+const ROOMS = {
+  hall:   { name:'Entrance Hall', file:'entrance_hall', start:[.625,.5],
+            plan:{x:80,y:45,w:50,h:40},
+            links:[{to:'living',u:.625,v:.5},{to:'bedroom',u:.38,v:.5},{to:'sunny',u:.862,v:.5}],
+            info:[{u:.23,v:.55,t:'Original oak door',d:'Restored 19th-century double door with brass hardware. Main entrance from the courtyard.'}] },
+  living: { name:'Living Room', file:'wooden_lounge', start:[.5,.52],
+            plan:{x:80,y:5,w:50,h:38},
+            links:[{to:'hall',u:.02,v:.62}],
+            info:[{u:.87,v:.66,t:'Games corner',d:'Full-size pool table and lounge area, 48 m² open space with timber ceiling.'},
+                  {u:.38,v:.66,t:'Corner sofa',d:'Seats 8. Faces the media wall and two south-facing windows.'}] },
+  bedroom:{ name:'Master Bedroom', file:'hotel_room', start:[.62,.5],
+            plan:{x:20,y:45,w:58,h:40},
+            links:[{to:'hall',u:.128,v:.5},{to:'bath',u:.962,v:.5}],
+            info:[{u:.82,v:.64,t:'King-size bed',d:'180×200 cm bed with built-in wardrobes on both sides.'},
+                  {u:.6,v:.42,t:'Floor-to-ceiling window',d:'Blackout and sheer curtains, garden view.'}] },
+  bath:   { name:'Bathroom', file:'modern_bathroom', start:[.5,.5],
+            plan:{x:20,y:87,w:58,h:38},
+            links:[{to:'bedroom',u:.838,v:.5}],
+            info:[{u:.47,v:.66,t:'Bathtub under skylight',d:'Corner bathtub with a roof window above — natural light all day.'},
+                  {u:.15,v:.55,t:'Walk-in shower',d:'Glass enclosure, rain shower head, heated towel rail.'}] },
+  sunny:  { name:'Sunny Studio', file:'lebombo', start:[.64,.5],
+            plan:{x:132,y:45,w:58,h:40},
+            links:[{to:'hall',u:.453,v:.5}],
+            info:[{u:.64,v:.48,t:'South-facing window',d:'Panoramic window with city view. Ideal as a home office or guest room.'}] },
+};
+const ORDER = ['hall','living','bedroom','bath','sunny'];
+
+// ---------- Three.js ----------
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+view.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, .1, 100);
+const geo = new THREE.SphereGeometry(50, 96, 64); geo.scale(-1,1,1);
+const mat = new THREE.MeshBasicMaterial({transparent:true});
+scene.add(new THREE.Mesh(geo, mat));
+const loader = new THREE.TextureLoader();
+const cache = {};
+function tex(id){
+  if(!cache[id]) cache[id] = new Promise(res=>loader.load(`pano/${ROOMS[id].file}.jpg`, t=>{
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); res(t);
+  }));
+  return cache[id];
+}
+// panorama (u,v) -> direction, matching SphereGeometry mapping with scale(-1,1,1)
+function dir(u,v){ const p=u*2*Math.PI, t=v*Math.PI; return new THREE.Vector3(Math.cos(p)*Math.sin(t), Math.cos(t), Math.sin(p)*Math.sin(t)); }
+function lonlat(u,v){ const d=dir(u,v); return [Math.atan2(d.z,d.x), Math.asin(d.y)]; }
+
+let lon=0, lat=0, fov=75, cur=null, busy=false, auto=false, gyro=false, idle=0;
+
+// ---------- Hotspots ----------
+const hs = document.getElementById('hs');
+const ARROW = '<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+let spots = [];
+function buildSpots(id){
+  hs.innerHTML=''; spots=[];
+  const r = ROOMS[id];
+  r.links.forEach(l=>{
+    const el = document.createElement('div'); el.className='hot nav';
+    el.innerHTML = `<div class="ring">${ARROW}</div><div class="lbl">${ROOMS[l.to].name}</div>`;
+    el.onclick = e=>{ e.stopPropagation(); go(l.to); };
+    hs.appendChild(el); spots.push({el, d:dir(l.u,l.v)});
+  });
+  r.info.forEach(i=>{
+    const el = document.createElement('div'); el.className='hot info';
+    el.innerHTML = '<div class="dot">i</div>';
+    el.onclick = e=>{ e.stopPropagation(); showCard(i.t,i.d); };
+    hs.appendChild(el); spots.push({el, d:dir(i.u,i.v)});
+  });
+}
+const v3 = new THREE.Vector3();
+function placeSpots(){
+  for(const s of spots){
+    v3.copy(s.d).multiplyScalar(10);
+    const inFront = v3.clone().applyMatrix4(camera.matrixWorldInverse).z < 0;
+    v3.project(camera);
+    if(!inFront || Math.abs(v3.x)>1.2 || Math.abs(v3.y)>1.2){ s.el.style.display='none'; continue; }
+    s.el.style.display='';
+    s.el.style.transform = `translate(${(v3.x+1)/2*innerWidth}px,${(1-v3.y)/2*innerHeight}px) translate(-50%,-50%)`;
+  }
+}
+
+// ---------- Card ----------
+const card = document.getElementById('card');
+function showCard(t,d){ card.querySelector('h3').textContent=t; card.querySelector('p').textContent=d; card.classList.add('on'); }
+card.querySelector('button').onclick=()=>card.classList.remove('on');
+
+// ---------- Room switching ----------
+const fade = document.getElementById('fade');
+async function go(id, first){
+  if(busy || id===cur) return; busy=true; card.classList.remove('on');
+  const tp = tex(id);
+  if(!first){ fade.classList.add('on'); await new Promise(r=>setTimeout(r,350)); }
+  mat.map = await tp; mat.needsUpdate = true;
+  cur = id; [lon,lat] = lonlat(...ROOMS[id].start); lat=0; fov=75;
+  buildSpots(id); updateUI();
+  fade.classList.remove('on'); busy=false;
+  ROOMS[id].links.forEach(l=>tex(l.to)); // preload neighbours
+  history.replaceState(null,'','#'+id);
+}
+
+// ---------- UI: room bar + floor plan ----------
+const bar = document.getElementById('rooms'), plan = document.getElementById('plan');
+ORDER.forEach(id=>{
+  const b=document.createElement('button'); b.dataset.id=id;
+  b.innerHTML=`<img src="pano/${ROOMS[id].file}_thumb.jpg" alt=""><span>${ROOMS[id].name}</span>`;
+  b.onclick=()=>go(id); bar.appendChild(b);
+  const p=ROOMS[id].plan, NS='http://www.w3.org/2000/svg';
+  const rc=document.createElementNS(NS,'rect');
+  Object.entries({x:p.x,y:p.y,width:p.w,height:p.h,rx:3,class:'rm','data-id':id}).forEach(([k,v])=>rc.setAttribute(k,v));
+  rc.onclick=()=>go(id); plan.appendChild(rc);
+  const tx=document.createElementNS(NS,'text'); tx.setAttribute('x',p.x+p.w/2); tx.setAttribute('y',p.y+p.h-5);
+  tx.textContent=ROOMS[id].name.replace('Master ',''); plan.appendChild(tx);
+});
+const cone = document.createElementNS('http://www.w3.org/2000/svg','path'); cone.setAttribute('class','cone'); plan.appendChild(cone);
+function updateUI(){
+  bar.querySelectorAll('button').forEach(b=>b.classList.toggle('cur',b.dataset.id===cur));
+  plan.querySelectorAll('.rm').forEach(r=>r.classList.toggle('cur',r.dataset.id===cur));
+  document.getElementById('sub').textContent = ROOMS[cur].name + ' · drag to look around';
+  bar.querySelector('.cur')?.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});
+}
+function updateCone(){
+  const p=ROOMS[cur].plan, cx=p.x+p.w/2, cy=p.y+p.h/2-4, R=16, h=THREE.MathUtils.degToRad(fov)/2;
+  const a1=lon-h, a2=lon+h; // plan: x = cos(lon), y = sin(lon)
+  cone.setAttribute('d',`M${cx},${cy} L${cx+R*Math.cos(a1)},${cy+R*Math.sin(a1)} A${R},${R} 0 0 1 ${cx+R*Math.cos(a2)},${cy+R*Math.sin(a2)} Z`);
+}
+
+// ---------- Controls: drag, wheel, pinch ----------
+const hint = document.getElementById('hint');
+const ptrs = new Map(); let last=null, pinch0=0, fov0=75;
+view.addEventListener('pointerdown',e=>{ view.setPointerCapture(e.pointerId); ptrs.set(e.pointerId,[e.clientX,e.clientY]); last=[e.clientX,e.clientY]; view.classList.add('drag'); stopAuto(); hint.classList.add('off');
+  if(ptrs.size===2){ const [a,b]=[...ptrs.values()]; pinch0=Math.hypot(a[0]-b[0],a[1]-b[1]); fov0=fov; } });
+view.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId)) return; ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+  if(ptrs.size===2){ const [a,b]=[...ptrs.values()]; fov=THREE.MathUtils.clamp(fov0*pinch0/Math.hypot(a[0]-b[0],a[1]-b[1]),35,95); return; }
+  const k = fov/innerHeight*Math.PI/180*1.1;
+  lon -= (e.clientX-last[0])*k; lat += (e.clientY-last[1])*k; last=[e.clientX,e.clientY];
+});
+const up=e=>{ ptrs.delete(e.pointerId); if(!ptrs.size) view.classList.remove('drag'); else last=[...ptrs.values()][0]; idle=0; };
+view.addEventListener('pointerup',up); view.addEventListener('pointercancel',up);
+view.addEventListener('wheel',e=>{ e.preventDefault(); fov=THREE.MathUtils.clamp(fov+e.deltaY*.04,35,95); },{passive:false});
+document.getElementById('bIn').onclick=()=>fov=Math.max(35,fov-10);
+document.getElementById('bOut').onclick=()=>fov=Math.min(95,fov+10);
+const bAuto=document.getElementById('bAuto');
+function stopAuto(){ auto=false; bAuto.classList.remove('on'); }
+bAuto.onclick=()=>{ auto=!auto; bAuto.classList.toggle('on',auto); };
+document.getElementById('bFull').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();
+addEventListener('keydown',e=>{ if(e.key==='ArrowLeft')lon-=.08; if(e.key==='ArrowRight')lon+=.08; if(e.key==='ArrowUp')lat+=.06; if(e.key==='ArrowDown')lat-=.06; if(e.key==='Escape')card.classList.remove('on'); });
+
+// ---------- Gyroscope (mobile) ----------
+const bGyro=document.getElementById('bGyro'); let devQ=null, gyroBase=null;
+const zee=new THREE.Vector3(0,0,1), q1=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5)), eul=new THREE.Euler();
+function onOrient(e){ if(e.alpha==null) return;
+  const r=THREE.MathUtils.degToRad, so=r(screen.orientation?.angle||0);
+  eul.set(r(e.beta),r(e.alpha),-r(e.gamma),'YXZ');
+  devQ=new THREE.Quaternion().setFromEuler(eul).multiply(q1).multiply(new THREE.Quaternion().setFromAxisAngle(zee,-so)); }
+bGyro.onclick=async()=>{
+  if(gyro){ gyro=false; bGyro.classList.remove('on'); removeEventListener('deviceorientation',onOrient); return; }
+  try{ if(typeof DeviceOrientationEvent!=='undefined' && DeviceOrientationEvent.requestPermission){ if(await DeviceOrientationEvent.requestPermission()!=='granted') return; } }catch{ return; }
+  gyro=true; gyroBase=null; bGyro.classList.add('on'); stopAuto(); addEventListener('deviceorientation',onOrient);
+};
+
+// ---------- Loop ----------
+const look=new THREE.Vector3();
+function frame(){
+  requestAnimationFrame(frame);
+  if(!cur) return;
+  idle++;
+  if(auto) lon += .0012;
+  lat = THREE.MathUtils.clamp(lat,-1.45,1.45);
+  camera.fov += (fov-camera.fov)*.18; camera.updateProjectionMatrix();
+  if(gyro && devQ){
+    if(!gyroBase){ const f=new THREE.Vector3(0,0,-1).applyQuaternion(devQ); gyroBase=lon-Math.atan2(f.z,f.x); }
+    camera.quaternion.copy(devQ).premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),-gyroBase));
+    const f=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion); lon=Math.atan2(f.z,f.x);
+  } else {
+    look.set(Math.cos(lat)*Math.cos(lon), Math.sin(lat), Math.cos(lat)*Math.sin(lon)); camera.lookAt(look);
+  }
+  camera.updateMatrixWorld();
+  placeSpots(); updateCone();
+  renderer.render(scene,camera);
+}
+addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
+
+// ---------- Start ----------
+const bar0=document.querySelector('#load i'); let n=0;
+ORDER.forEach(id=>tex(id).then(()=>{ n++; bar0.style.width=(n/ORDER.length*100)+'%'; }));
+const startId = ROOMS[location.hash.slice(1)] ? location.hash.slice(1) : 'hall';
+await go(startId,true);
+document.getElementById('load').classList.add('off');
+setTimeout(()=>hint.classList.add('off'),3500);
+frame();
+</script>
+</body>
+</html>
